@@ -1,0 +1,243 @@
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api";
+
+function formatErrorResponse(response, data) {
+    if (data && typeof data === "object") {
+        if (Array.isArray(data.detail)) {
+            return data.detail.map((item) => item.msg || item).join("; ");
+        }
+        if (data.detail) {
+            return typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+        }
+    }
+    return response.statusText || "Unknown API error";
+}
+
+async function request(path, options = {}) {
+    const url = `${API_BASE_URL}${path}`;
+    const headers = {
+        "Content-Type": "application/json",
+        ...(options.headers || {}),
+    };
+
+    const requestOptions = {
+        method: options.method || "GET",
+        headers,
+    };
+
+    if (options.body !== undefined) {
+        requestOptions.body = JSON.stringify(options.body);
+    }
+
+    const response = await fetch(url, requestOptions);
+    const text = await response.text();
+    let data = null;
+    if (text) {
+        try {
+            data = JSON.parse(text);
+        } catch {
+            data = text;
+        }
+    }
+
+    if (!response.ok) {
+        throw new Error(formatErrorResponse(response, data));
+    }
+
+    return data;
+}
+
+function computeAge(dateValue) {
+    if (!dateValue) return "";
+    const dob = new Date(dateValue);
+    if (Number.isNaN(dob.getTime())) return "";
+    const ageMs = Date.now() - dob.getTime();
+    return Math.floor(ageMs / (1000 * 60 * 60 * 24 * 365.25));
+}
+
+function normalizePatient(patient) {
+    if (!patient) return null;
+    const firstName = patient.name || "";
+    const lastName = patient.last_name || "";
+    return {
+        ...patient,
+        firstName,
+        lastName,
+        name: patient.name || `${firstName} ${lastName}`.trim(),
+        patientNumber: patient.patient_number,
+        uhid: patient.uhid || patient.patient_number,
+        bloodGroup: patient.blood_group,
+        dateOfBirth: patient.date_of_birth,
+        aadhaar: patient.aadhaar,
+        insurance: patient.insurance,
+        allergies: patient.allergies,
+        existingDiseases: patient.existing_diseases,
+        photo: patient.photo,
+        emergencyContact: patient.emergency_contact_name,
+        emergencyContactMobile: patient.emergency_contact_mobile,
+        address: patient.address,
+        status: patient.status || "Active Visit",
+        age: patient.age || computeAge(patient.date_of_birth) || 30,
+        department: patient.department || "General Medicine",
+        assignedDoctor: patient.assigned_doctor || patient.doctor || "Dr. Sarah Jenkins",
+        createdAt: patient.created_at,
+        updatedAt: patient.updated_at,
+    };
+}
+
+function normalizeDoctor(doctor) {
+    if (!doctor) return null;
+    const firstName = doctor.name || "";
+    const lastName = doctor.last_name || "";
+    return {
+        ...doctor,
+        firstName,
+        lastName,
+        name: doctor.displayName || doctor.name || `${firstName} ${lastName}`.trim() || doctor.doctor_code || "Doctor",
+        displayName: doctor.displayName || doctor.name || `${firstName} ${lastName}`.trim() || doctor.doctor_code || "Doctor",
+    };
+}
+
+function normalizeBill(bill) {
+    if (!bill) return null;
+    return {
+        ...bill,
+        billNumber: bill.bill_number,
+        receiptId: bill.receipt_id,
+        totalAmount: bill.total_amount || bill.grand_total,
+        grandTotal: bill.grand_total || bill.total_amount,
+        consultationFee: bill.consultation_fee,
+        roomCharges: bill.room_charges,
+        medicineCharges: bill.medicine_charges,
+        otherCharges: bill.other_charges,
+        paymentStatus: bill.payment_status,
+        createdAt: bill.created_at,
+        updatedAt: bill.updated_at,
+    };
+}
+
+function normalizeAppointment(appointment) {
+    if (!appointment) return null;
+    return {
+        ...appointment,
+        appointmentNumber: appointment.appointment_number,
+        appointmentDate: appointment.appointment_date,
+        appointmentTime: appointment.appointment_time,
+        doctorName: appointment.doctor_name,
+        patientName: appointment.patient_name,
+        patientType: appointment.patient_type,
+        createdAt: appointment.created_at,
+        updatedAt: appointment.updated_at,
+    };
+}
+
+export const api = {
+    patients: {
+        getNextId: async () => request("/patients/next-id"),
+        list: async (search) => {
+            const query = search ? `?search=${encodeURIComponent(search)}` : "";
+            const result = await request(`/patients/${query}`);
+            return Array.isArray(result) ? result.map(normalizePatient) : [];
+        },
+        get: async (id) => {
+            const result = await request(`/patients/${id}`);
+            return normalizePatient(result);
+        },
+        getHistory: async (id) => request(`/patients/${id}/history`),
+        create: async (patientData) => {
+            const result = await request("/patients/", {
+                method: "POST",
+                body: patientData,
+            });
+            return normalizePatient(result);
+        },
+        update: async (patientId, changes) => {
+            const result = await request(`/patients/${patientId}`, {
+                method: "PUT",
+                body: changes,
+            });
+            return normalizePatient(result);
+        },
+        delete: async (patientId) => request(`/patients/${patientId}`, { method: "DELETE" }),
+    },
+    consultations: {
+        list: async (patientId) => {
+            const query = patientId ? `?patient_id=${patientId}` : "";
+            return request(`/consultations/${query}`);
+        },
+        getByPatient: async (patientId) => request(`/consultations/patient/${patientId}`),
+        create: async (data) => request("/consultations/", { method: "POST", body: data }),
+    },
+    discharges: {
+        list: async (patientId) => {
+            const query = patientId ? `?patient_id=${patientId}` : "";
+            return request(`/discharges/${query}`);
+        },
+        getByPatient: async (patientId) => request(`/discharges/patient/${patientId}`),
+        create: async (data) => request("/discharges/", { method: "POST", body: data }),
+    },
+    doctors: {
+        list: async () => {
+            const result = await request("/doctors/");
+            return Array.isArray(result) ? result.map(normalizeDoctor) : [];
+        },
+        get: async (doctorId) => {
+            const result = await request(`/doctors/${doctorId}`);
+            return normalizeDoctor(result);
+        },
+    },
+    staff: {
+        list: async (profession) => {
+            const query = profession ? `?profession=${encodeURIComponent(profession)}` : "";
+            return request(`/staff/${query}`);
+        },
+        create: async (data) => request("/staff/", { method: "POST", body: data }),
+        delete: async (staffId) => request(`/staff/${staffId}`, { method: "DELETE" }),
+    },
+    bills: {
+        list: async () => {
+            const result = await request("/bills/");
+            return Array.isArray(result) ? result.map(normalizeBill) : [];
+        },
+        get: async (billId) => {
+            const result = await request(`/bills/${billId}`);
+            return normalizeBill(result);
+        },
+        create: async (billData) => {
+            const result = await request("/bills/", {
+                method: "POST",
+                body: billData,
+            });
+            return normalizeBill(result);
+        },
+    },
+    appointments: {
+        list: async (search) => {
+            const query = search ? `?search=${encodeURIComponent(search)}` : "";
+            const result = await request(`/appointments/${query}`);
+            return Array.isArray(result) ? result.map(normalizeAppointment) : [];
+        },
+        get: async (appointmentId) => {
+            const result = await request(`/appointments/${appointmentId}`);
+            return normalizeAppointment(result);
+        },
+        create: async (appointmentData) => {
+            const result = await request("/appointments/", {
+                method: "POST",
+                body: appointmentData,
+            });
+            return normalizeAppointment(result);
+        },
+    },
+    admissions: {
+        list: async () => request("/admissions/"),
+        get: async (id) => request(`/admissions/${id}`),
+        create: async (payload) => request("/admissions/", { method: "POST", body: payload }),
+        update: async (id, payload) => request(`/admissions/${id}`, { method: "PUT", body: payload }),
+        delete: async (id) => request(`/admissions/${id}`, { method: "DELETE" }),
+    },
+    auth: {
+        login: async (payload) => request("/auth/login", { method: "POST", body: payload }),
+        register: async (payload) => request("/auth/register", { method: "POST", body: payload }),
+        adminLogin: async (payload) => request("/auth/admin/login", { method: "POST", body: payload }),
+    },
+};
