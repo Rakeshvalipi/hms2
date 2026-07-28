@@ -54,16 +54,20 @@ function computeAge(dateValue) {
     return Math.floor(ageMs / (1000 * 60 * 60 * 24 * 365.25));
 }
 
-function normalizePatient(patient) {
+function normalizePatient(patient, overrideToken) {
     if (!patient) return null;
     const firstName = patient.name || "";
     const lastName = patient.last_name || "";
+    const opToken = overrideToken || patient.token_number || patient.tokenNumber || patient.visit_number || patient.visit_id || (patient.id ? `OP-${String(patient.id).padStart(3, "0")}` : "OP-001");
     return {
         ...patient,
         firstName,
         lastName,
         name: patient.name || `${firstName} ${lastName}`.trim(),
         patientNumber: patient.patient_number,
+        tokenNumber: opToken,
+        visitId: opToken,
+        visitNumber: opToken,
         uhid: patient.uhid || patient.patient_number,
         bloodGroup: patient.blood_group,
         dateOfBirth: patient.date_of_birth,
@@ -82,6 +86,32 @@ function normalizePatient(patient) {
         createdAt: patient.created_at,
         updatedAt: patient.updated_at,
     };
+}
+
+function normalizePatientList(rawList) {
+    if (!Array.isArray(rawList)) return [];
+
+    // Sort ascending by ID / registration time
+    const sorted = [...rawList].sort((a, b) => (a.id || 0) - (b.id || 0));
+
+    // Group patients by 24h registration date string (YYYY-MM-DD)
+    const groupedByDate = {};
+    sorted.forEach((p) => {
+        const dateKey = p.created_at ? new Date(p.created_at).toISOString().split("T")[0] : "today";
+        if (!groupedByDate[dateKey]) groupedByDate[dateKey] = [];
+        groupedByDate[dateKey].push(p);
+    });
+
+    // Assign daily sequence OP-001, OP-002, OP-003... per 24-hour day
+    const tokenMap = new Map();
+    Object.values(groupedByDate).forEach((dayPatients) => {
+        dayPatients.forEach((p, index) => {
+            const dailyOpToken = p.token_number || `OP-${String(index + 1).padStart(3, "0")}`;
+            tokenMap.set(p.id, dailyOpToken);
+        });
+    });
+
+    return rawList.map((p) => normalizePatient(p, tokenMap.get(p.id)));
 }
 
 function normalizeDoctor(doctor) {
@@ -110,7 +140,8 @@ function normalizeBill(bill) {
         medicineCharges: bill.medicine_charges,
         otherCharges: bill.other_charges,
         paymentStatus: bill.payment_status,
-        createdAt: bill.created_at,
+        billDate: bill.bill_date,
+        createdAt: bill.created_at || bill.bill_date,
         updatedAt: bill.updated_at,
     };
 }
@@ -136,7 +167,7 @@ export const api = {
         list: async (search) => {
             const query = search ? `?search=${encodeURIComponent(search)}` : "";
             const result = await request(`/patients/${query}`);
-            return Array.isArray(result) ? result.map(normalizePatient) : [];
+            return normalizePatientList(result);
         },
         get: async (id) => {
             const result = await request(`/patients/${id}`);

@@ -93,11 +93,15 @@ export default function Facilities() {
                 room: adm.ward_name || adm.room || "General Ward - 2nd Floor",
                 bed: adm.bed_number,
                 doctor: adm.doctor_name || "Dr. Sarah Jenkins",
-                status: adm.status === "DISCHARGED" ? "Discharged" : "Admitted",
+                status: (adm.status === "DISCHARGED" || adm.status === "Discharged") ? "Discharged" : "Admitted",
                 admitDate: adm.admission_date || new Date().toISOString()
             }));
 
-            setAdmissionsList([...normalizedDbAdmissions, ...localAdmissions]);
+            // Exclude local duplicates if DB already has the admission record for that patient/bed or if local item is discharged
+            const dbPatientIds = new Set(normalizedDbAdmissions.map(a => String(a.patientId)));
+            const uniqueLocalAdmissions = localAdmissions.filter(a => !dbPatientIds.has(String(a.patientId)));
+
+            setAdmissionsList([...normalizedDbAdmissions, ...uniqueLocalAdmissions]);
         } catch (err) {
             setAdmissionsList(getAdmissions());
         }
@@ -200,7 +204,7 @@ export default function Facilities() {
         if (!window.confirm("Are you sure you want to release this bed? This will mark the admission as completed.")) return;
 
         try {
-            const targetAdmission = admissionsList.find(adm => adm.id === admissionId);
+            const targetAdmission = admissionsList.find(adm => adm.id === admissionId || String(adm.dbId) === String(admissionId));
 
             if (targetAdmission?.dbId) {
                 try {
@@ -210,17 +214,29 @@ export default function Facilities() {
                 }
             }
 
-            if (targetAdmission?.patientId) {
+            if (targetAdmission?.patientId || targetAdmission?.uhid) {
                 try {
-                    await api.patients.update(targetAdmission.patientId, { status: "Discharged" });
+                    await api.patients.update(targetAdmission.patientId || targetAdmission.uhid, { status: "Discharged" });
                 } catch (err) {
                     console.warn("Patient status update:", err);
                 }
+                updatePatient(targetAdmission.patientId || targetAdmission.uhid, { status: "Discharged" });
             }
+
+            // Also update local storage admission status to "Discharged" so local fallback doesn't keep showing it as Admitted
+            const localAdmissions = getAdmissions();
+            const updatedLocalAdmissions = localAdmissions.map((adm) =>
+                (String(adm.id) === String(admissionId) ||
+                 String(adm.patientId) === String(targetAdmission?.patientId) ||
+                 String(adm.uhid) === String(targetAdmission?.uhid))
+                    ? { ...adm, status: "Discharged" }
+                    : adm
+            );
+            localStorage.setItem("hospital_admissions", JSON.stringify(updatedLocalAdmissions));
 
             showToast("Bed released and patient status updated to Discharged.", "success");
             setDetailModal({ isOpen: false, admission: null });
-            loadData();
+            await loadData();
         } catch (err) {
             console.error(err);
             showToast("Failed to release bed.", "error");

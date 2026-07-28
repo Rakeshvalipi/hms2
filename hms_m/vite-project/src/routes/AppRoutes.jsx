@@ -37,8 +37,8 @@ export default function AppRoutes() {
                 <Route path="/discharge/:patientId" element={<Discharge />} />
                 <Route path="/discharge" element={<Discharge />} />
                 <Route path="/facilities" element={<Facilities />} />
-                <Route path="/add-staff" element={<RoleProtectedRoute allowedRoles={["Administrator", "Doctor", "Receptionist", "Nurse", "Staff"]}><AddStaff /></RoleProtectedRoute>} />
-                <Route path="/staff-dashboard" element={<RoleProtectedRoute allowedRoles={["Administrator", "Doctor", "Receptionist", "Nurse", "Staff"]}><StaffDashboard /></RoleProtectedRoute>} />
+                <Route path="/add-staff" element={<RoleProtectedRoute allowedRoles={["Administrator", "Reception", "Receptionist", "Doctor", "Nurse", "Billing", "Staff"]}><AddStaff /></RoleProtectedRoute>} />
+                <Route path="/staff-dashboard" element={<RoleProtectedRoute allowedRoles={["Administrator", "Reception", "Receptionist", "Doctor", "Nurse", "Billing", "Staff"]}><StaffDashboard /></RoleProtectedRoute>} />
                 <Route path="/reports" element={<Reports />} />
                 <Route path="/settings" element={<Settings />} />
             </Route>

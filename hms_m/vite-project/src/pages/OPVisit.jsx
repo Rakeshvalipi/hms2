@@ -170,13 +170,12 @@ export default function OPVisit() {
             visitType: "Follow-up",
         }));
 
-        // Auto-generate preview OP Visit ID
-        const nextOPId = generateSequenceID("hospital_visits", "OP", "visitId", 6);
-        const tokenNum = `OP-${String(Math.floor(Math.random() * 80) + 1).padStart(3, "0")}`;
-        const queueNum = `Q-${String(Math.floor(Math.random() * 50) + 1).padStart(3, "0")}`;
+        // Auto-generate preview OP Visit ID and Token
+        const tokenNum = patient.tokenNumber || `OP-${String(patient.id || 1).padStart(3, "0")}`;
+        const queueNum = `Q-${String(patient.id || 1).padStart(3, "0")}`;
 
         setGeneratedNumbers({
-            visitNumber: nextOPId,
+            visitNumber: tokenNum,
             tokenNumber: tokenNum,
             queueNumber: queueNum,
         });

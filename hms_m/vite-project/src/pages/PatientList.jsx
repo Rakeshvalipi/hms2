@@ -188,7 +188,7 @@ export default function PatientList() {
 
                                         <td>
                                             <strong style={{ color: patient.patientType === "Emergency" ? "var(--danger)" : "#176bde", fontSize: 13, fontWeight: 700 }}>
-                                                {patient.tokenNumber || patient.lastVisitId || patient.visitNumber || patient.visitId || "OP-001"}
+                                                {patient.tokenNumber || patient.lastVisitId || patient.visitNumber || patient.visitId || (patient.id ? `OP-${String(patient.id).padStart(3, "0")}` : "OP-001")}
                                             </strong>
                                         </td>
 

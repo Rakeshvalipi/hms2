@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { getPatientById, getPatients, updatePatient } from "../utils/Storage";
+import { api } from "../utils/api";
 import { useToast } from "../context/ToastContext";
 
 const availableServices = [
@@ -39,22 +39,34 @@ export default function Services() {
     const navigate = useNavigate();
     const showToast = useToast();
 
+    const [patientsList, setPatientsList] = useState([]);
     const [selectedPatientId, setSelectedPatientId] = useState(paramId || "");
     const [patient, setPatient] = useState(null);
     const [selectedServices, setSelectedServices] = useState([]);
-    const patientsList = getPatients();
+    const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        if (selectedPatientId) {
-            const found = getPatientById(selectedPatientId);
+        api.patients.list()
+            .then((data) => {
+                const list = Array.isArray(data) ? data : [];
+                setPatientsList(list);
+                if (!selectedPatientId && list.length > 0) {
+                    setSelectedPatientId(list[0].id);
+                }
+            })
+            .catch(() => setPatientsList([]))
+            .finally(() => setLoading(false));
+    }, []);
+
+    useEffect(() => {
+        if (selectedPatientId && patientsList.length > 0) {
+            const found = patientsList.find((p) => String(p.id) === String(selectedPatientId));
             setPatient(found || null);
             if (found && found.selectedServices) {
                 setSelectedServices(found.selectedServices);
             }
-        } else if (patientsList.length > 0) {
-            setSelectedPatientId(patientsList[0].id);
         }
-    }, [selectedPatientId, paramId]);
+    }, [selectedPatientId, patientsList]);
 
     const toggleService = (service) => {
         setSelectedServices((prev) => {

@@ -1,3 +1,4 @@
+from datetime import datetime, date, time
 from typing import Any, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import ValidationError
@@ -100,6 +101,13 @@ def create_patient(patient_in: PatientCreate, db: Session = Depends(get_db)):
         if existing:
             return existing
 
+    now = datetime.now()
+    token_num = patient_in.token_number
+    if not token_num:
+        today_start = datetime.combine(now.date(), time.min)
+        today_count = db.query(Patient).filter(Patient.created_at >= today_start).count()
+        token_num = f"OP-{(today_count + 1):03d}"
+
     patient = Patient(
         id=next_id,
         patient_number=patient_number,
@@ -121,10 +129,10 @@ def create_patient(patient_in: PatientCreate, db: Session = Depends(get_db)):
         photo=patient_in.photo,
         department=patient_in.department,
         assigned_doctor=patient_in.assigned_doctor,
-        token_number=patient_in.token_number,
-        emergency_contact_name=patient_in.emergency_contact_name,
-        emergency_contact_mobile=patient_in.emergency_contact_mobile,
+        token_number=token_num,
         status=patient_in.status or "Active Visit",
+        created_at=now,
+        updated_at=now,
         created_by=patient_in.created_by,
         updated_by=patient_in.updated_by,
     )
