@@ -1,12 +1,17 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useContext } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../utils/api";
 import { useToast } from "../context/ToastContext";
+import { AuthContext } from "../context/AuthContext";
+import { canEditAmount } from "../utils/rbac";
 
 export default function Billing() {
     const { patientId: paramId } = useParams();
     const navigate = useNavigate();
     const showToast = useToast();
+    const { user } = useContext(AuthContext);
+
+    const userCanEditAmount = canEditAmount(user?.role);
 
     const [selectedPatientId, setSelectedPatientId] = useState(paramId || "");
     const [patient, setPatient] = useState(null);
@@ -17,6 +22,11 @@ export default function Billing() {
     const [patientsList, setPatientsList] = useState([]);
     const [admissionsList, setAdmissionsList] = useState([]);
     const [loading, setLoading] = useState(true);
+
+    // State for Administrator custom amount overrides
+    const [customAmounts, setCustomAmounts] = useState({});
+    const [editingItemIndex, setEditingItemIndex] = useState(null);
+    const [tempAmountInput, setTempAmountInput] = useState("");
 
     useEffect(() => {
         const loadPatients = async () => {
@@ -51,6 +61,7 @@ export default function Billing() {
         if (selectedPatientId && patientsList.length > 0) {
             const found = patientsList.find((p) => String(p.id) === String(selectedPatientId));
             setPatient(found || null);
+            setCustomAmounts({}); // reset custom overrides on patient switch
         }
     }, [selectedPatientId, patientsList]);
 
@@ -80,7 +91,7 @@ export default function Billing() {
         { name: "OP Consultation Fee", category: "Consultation", amount: Number(patient?.consultationFee || 500) }
     ];
 
-    const services = patientAdmission
+    const rawServices = patientAdmission
         ? [
             ...baseServices,
             {
@@ -91,10 +102,27 @@ export default function Billing() {
           ]
         : baseServices;
 
+    // Apply Administrator custom amount overrides if present
+    const services = rawServices.map((srv, idx) => ({
+        ...srv,
+        amount: customAmounts[idx] !== undefined ? customAmounts[idx] : Number(srv.amount || 0)
+    }));
+
     const subtotal = services.reduce((total, s) => total + Number(s.amount || 0), 0);
     const discountAmount = Math.round((subtotal * discountPercent) / 100);
     const taxAmount = Math.round(((subtotal - discountAmount) * taxPercent) / 100);
     const grandTotal = subtotal - discountAmount + taxAmount;
+
+    const handleSaveAmountEdit = (idx) => {
+        const val = Number(tempAmountInput);
+        if (isNaN(val) || val < 0) {
+            showToast("Please enter a valid non-negative amount.", "error");
+            return;
+        }
+        setCustomAmounts((prev) => ({ ...prev, [idx]: val }));
+        setEditingItemIndex(null);
+        showToast("Amount updated successfully by Administrator!", "success");
+    };
 
     const handleSavePayment = async () => {
         if (!patient) return;
@@ -248,6 +276,31 @@ export default function Billing() {
                 </div>
             </div>
 
+            {/* Privilege Banner */}
+            <div style={{
+                background: userCanEditAmount ? "#f0f9ff" : "#f8fafc",
+                border: `1px solid ${userCanEditAmount ? "#bae6fd" : "#e2e8f0"}`,
+                borderRadius: 8,
+                padding: "10px 16px",
+                marginBottom: 20,
+                display: "flex",
+                justify: "space-between",
+                alignItems: "center",
+                fontSize: 13
+            }}>
+                <div>
+                    {userCanEditAmount ? (
+                        <span style={{ color: "#0369a1", fontWeight: 700 }}>
+                            👑 Administrator Privilege Active: You have exclusive permissions to edit financial item amounts, rates, discounts, and taxes.
+                        </span>
+                    ) : (
+                        <span style={{ color: "#64748b", fontWeight: 600 }}>
+                            🔒 Restricted Access: Financial amounts and fees are read-only for your role ({user?.role || "Staff"}). Only Administrators can edit bill amounts.
+                        </span>
+                    )}
+                </div>
+            </div>
+
             {patient && (
                 <div className="dashboard-grid">
                     {/* Itemized Invoice breakdown */}
@@ -262,12 +315,59 @@ export default function Billing() {
 
                         <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 20 }}>
                             {services.map((item, idx) => (
-                                <div key={idx} style={{ display: "flex", justifyContent: "space-between", padding: 14, border: "1px solid var(--border)", borderRadius: 10, background: "#fafbfc" }}>
+                                <div key={idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: 14, border: "1px solid var(--border)", borderRadius: 10, background: "#fafbfc" }}>
                                     <div>
                                         <strong>{item.name || item.serviceName || item.description}</strong>
                                         <small style={{ display: "block", color: "var(--muted)", fontSize: 11 }}>{item.department || item.category || "Hospital Charge"}</small>
                                     </div>
-                                    <strong style={{ fontSize: 16, color: "var(--text)" }}>₹{Number(item.amount).toLocaleString()}</strong>
+
+                                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                                        {editingItemIndex === idx ? (
+                                            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                                                <input
+                                                    type="number"
+                                                    value={tempAmountInput}
+                                                    onChange={(e) => setTempAmountInput(e.target.value)}
+                                                    style={{ width: 100, padding: "4px 8px", fontSize: 14, fontWeight: 700 }}
+                                                    autoFocus
+                                                />
+                                                <button
+                                                    type="button"
+                                                    className="primary-button"
+                                                    style={{ padding: "4px 8px", fontSize: 11 }}
+                                                    onClick={() => handleSaveAmountEdit(idx)}
+                                                >
+                                                    Save
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="secondary-button"
+                                                    style={{ padding: "4px 8px", fontSize: 11 }}
+                                                    onClick={() => setEditingItemIndex(null)}
+                                                >
+                                                    Cancel
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <>
+                                                <strong style={{ fontSize: 16, color: "var(--text)" }}>₹{Number(item.amount).toLocaleString()}</strong>
+                                                {userCanEditAmount && (
+                                                    <button
+                                                        type="button"
+                                                        className="secondary-button"
+                                                        style={{ padding: "4px 8px", fontSize: 11, background: "#fef3c7", color: "#92400e", borderColor: "#fde68a" }}
+                                                        onClick={() => {
+                                                            setEditingItemIndex(idx);
+                                                            setTempAmountInput(String(item.amount));
+                                                        }}
+                                                        title="Administrator Edit Amount"
+                                                    >
+                                                        ✏️ Edit Amount
+                                                    </button>
+                                                )}
+                                            </>
+                                        )}
+                                    </div>
                                 </div>
                             ))}
                         </div>
@@ -275,12 +375,34 @@ export default function Billing() {
                         {/* Adjustments */}
                         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, paddingTop: 16, borderTop: "1px dashed var(--border)" }}>
                             <div>
-                                <label style={{ fontSize: 12, fontWeight: 600 }}>Discount (%)</label>
-                                <input type="number" min="0" max="50" value={discountPercent} onChange={(e) => setDiscountPercent(Number(e.target.value))} />
+                                <label style={{ fontSize: 12, fontWeight: 600, display: "flex", justifyContent: "space-between" }}>
+                                    <span>Discount (%)</span>
+                                    {!userCanEditAmount && <span style={{ color: "#94a3b8", fontSize: 11 }}>🔒 Admin Only</span>}
+                                </label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    max="50"
+                                    value={discountPercent}
+                                    onChange={(e) => setDiscountPercent(Number(e.target.value))}
+                                    disabled={!userCanEditAmount}
+                                    style={{ background: !userCanEditAmount ? "#f1f5f9" : undefined }}
+                                />
                             </div>
                             <div>
-                                <label style={{ fontSize: 12, fontWeight: 600 }}>Tax / GST (%)</label>
-                                <input type="number" min="0" max="28" value={taxPercent} onChange={(e) => setTaxPercent(Number(e.target.value))} />
+                                <label style={{ fontSize: 12, fontWeight: 600, display: "flex", justifyContent: "space-between" }}>
+                                    <span>Tax / GST (%)</span>
+                                    {!userCanEditAmount && <span style={{ color: "#94a3b8", fontSize: 11 }}>🔒 Admin Only</span>}
+                                </label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    max="28"
+                                    value={taxPercent}
+                                    onChange={(e) => setTaxPercent(Number(e.target.value))}
+                                    disabled={!userCanEditAmount}
+                                    style={{ background: !userCanEditAmount ? "#f1f5f9" : undefined }}
+                                />
                             </div>
                         </div>
                     </div>

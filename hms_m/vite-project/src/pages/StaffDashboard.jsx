@@ -1,11 +1,15 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useContext } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../utils/api";
 import ConfirmModal from "../components/ConfirmModal";
 import { useToast } from "../context/ToastContext";
+import { AuthContext } from "../context/AuthContext";
+import { canEditAmount } from "../utils/rbac";
 
 export default function StaffDashboard() {
     const navigate = useNavigate();
+    const { user } = useContext(AuthContext);
+    const userCanEditFee = canEditAmount(user?.role);
 
     const [staffList, setStaffList] = useState([]);
     const [search, setSearch] = useState("");
@@ -14,6 +18,30 @@ export default function StaffDashboard() {
     const [loading, setLoading] = useState(true);
 
     const showToast = useToast();
+
+    const handleEditDoctorFee = async (staff) => {
+        const currentFee = staff.consultation_fee || 500;
+        const newFeeStr = window.prompt(`[Administrator] Enter new consultation fee for ${staff.name}:`, String(currentFee));
+        if (newFeeStr === null) return;
+        const newFee = Number(newFeeStr);
+        if (isNaN(newFee) || newFee < 0) {
+            showToast("Invalid fee amount entered.", "error");
+            return;
+        }
+
+        try {
+            if (staff.isDoctorRecord && staff.doctorId) {
+                await api.doctors.update(staff.doctorId, { consultation_fee: newFee });
+            } else {
+                await api.staff.update(staff.id, { consultation_fee: newFee });
+            }
+            showToast(`Consultation fee for ${staff.name} updated to ₹${newFee}!`, "success");
+            fetchStaff();
+        } catch (err) {
+            console.error("Failed to update doctor fee", err);
+            showToast("Failed to update consultation fee.", "error");
+        }
+    };
 
     const fetchStaff = async () => {
         setLoading(true);
@@ -243,7 +271,22 @@ export default function StaffDashboard() {
 
                                         <td>{staff.qualification || "-"}</td>
 
-                                        <td>₹{staff.consultation_fee || 500}</td>
+                                        <td>
+                                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                                <span>₹{staff.consultation_fee || 500}</span>
+                                                {userCanEditFee && staff.profession === "Doctor" && (
+                                                    <button
+                                                        type="button"
+                                                        className="secondary-button"
+                                                        style={{ padding: "2px 6px", fontSize: 10, background: "#fef3c7", color: "#92400e", borderColor: "#fde68a" }}
+                                                        onClick={() => handleEditDoctorFee(staff)}
+                                                        title="Administrator Edit Doctor Consultation Fee"
+                                                    >
+                                                        ✏️
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </td>
 
                                         <td>
                                             <div className="staff-contact-cell">

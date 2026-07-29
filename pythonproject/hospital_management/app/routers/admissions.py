@@ -133,6 +133,21 @@ def create_admission(payload: AdmissionCreate = Body(...), db: Session = Depends
 
         matching_room = None
         if payload.bed_number:
+            # Check if bed/room is already occupied by another active patient
+            existing_occupied = (
+                db.query(Admission)
+                .filter(
+                    Admission.bed_number == payload.bed_number,
+                    func.upper(Admission.status) == "ADMITTED",
+                    Admission.patient_id != payload.patient_id
+                )
+                .first()
+            )
+            if existing_occupied:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Bed '{payload.bed_number}' is currently occupied by another patient and cannot be allocated until discharge."
+                )
             matching_room = db.query(Room).filter(Room.number == payload.bed_number).first()
 
         resolved_room_id = payload.room_id or (matching_room.id if matching_room else None)

@@ -15,22 +15,27 @@ export default function PatientList() {
 
     const [historyData, setHistoryData] = useState(null);
 
-    useEffect(() => {
-        const loadPatients = async () => {
-            setLoading(true);
-            try {
-                const patientData = await api.patients.list();
-                setPatients(patientData || []);
-            } catch (error) {
-                console.error("Failed to load patients", error);
-                showToast("Unable to load patients from backend.", "error");
-            } finally {
-                setLoading(false);
-            }
-        };
+    // Edit Patient Modal state
+    const [editModalOpen, setEditModalOpen] = useState(false);
+    const [editFormData, setEditFormData] = useState(null);
+    const [savingEdit, setSavingEdit] = useState(false);
 
+    const loadPatients = async () => {
+        setLoading(true);
+        try {
+            const patientData = await api.patients.list();
+            setPatients(patientData || []);
+        } catch (error) {
+            console.error("Failed to load patients", error);
+            showToast("Unable to load patients from backend.", "error");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
         loadPatients();
-    }, [showToast]);
+    }, []);
 
     useEffect(() => {
         if (!selectedPatient) {
@@ -68,8 +73,8 @@ export default function PatientList() {
 
             const matchesType =
                 patientType === "All" ||
-                (patientType === "Active" && patient.status === "ACTIVE") ||
-                (patientType === "Discharged" && patient.status === "DISCHARGED");
+                (patientType === "Regular" && patient.patientType !== "Emergency") ||
+                (patientType === "Emergency" && patient.patientType === "Emergency");
 
             return matchesSearch && matchesType;
         });
@@ -88,6 +93,43 @@ export default function PatientList() {
         }
     };
 
+    const handleOpenEdit = (patient) => {
+        setEditFormData({
+            id: patient.id,
+            name: patient.firstName || patient.name || "",
+            last_name: patient.lastName || "",
+            age: patient.age || 30,
+            gender: patient.gender || "Male",
+            blood_group: patient.bloodGroup || "O+",
+            mobile: patient.mobile || "",
+            address: patient.address || "",
+            department: patient.department || "General Medicine",
+            assigned_doctor: patient.assignedDoctor || "Dr. Sarah Jenkins",
+            patient_type: patient.patientType || "Regular",
+            status: patient.status || "Active Visit"
+        });
+        setEditModalOpen(true);
+    };
+
+    const handleSaveEdit = async (e) => {
+        e.preventDefault();
+        if (!editFormData) return;
+        setSavingEdit(true);
+
+        try {
+            await api.patients.update(editFormData.id, editFormData);
+            showToast("Patient details updated successfully!", "success");
+            setEditModalOpen(false);
+            setEditFormData(null);
+            loadPatients();
+        } catch (err) {
+            console.error("Failed to update patient", err);
+            showToast(err?.message || "Failed to update patient details.", "error");
+        } finally {
+            setSavingEdit(false);
+        }
+    };
+
     const handleCreateNewVisit = (patient) => {
         showToast(`Navigating to OPD Consultation for permanent UHID ${patient.uhid}!`, "success");
         setSelectedPatient(null);
@@ -100,7 +142,7 @@ export default function PatientList() {
                 <div>
                     <span className="page-label">Directory</span>
                     <h2>Registered Patients (Permanent UHIDs)</h2>
-                    <p>Manage patients with life-long UHIDs (HSP000001). Search, view complete lifecycle history, or add new visits.</p>
+                    <p>Manage patients with life-long UHIDs (HSP000001). View complete lifecycle history, edit details, or create new visits.</p>
                 </div>
 
                 <Link to="/patient-registration" className="primary-button">
@@ -213,19 +255,31 @@ export default function PatientList() {
                                                     className="secondary-button"
                                                     style={{ padding: "4px 8px", fontSize: 11, background: "#f0f7ff", color: "#176bde", borderColor: "#b3d7ff" }}
                                                     onClick={() => setSelectedPatient(patient)}
+                                                    title="View Full History"
                                                 >
                                                     📜
                                                 </button>
-                                                <Link to={`/consultation/${patient.id}`} className="primary-button" style={{ padding: "4px 8px", fontSize: 11 }}>
+
+                                                <button
+                                                    type="button"
+                                                    className="secondary-button"
+                                                    style={{ padding: "4px 8px", fontSize: 11, background: "#fef3c7", color: "#92400e", borderColor: "#fde68a" }}
+                                                    onClick={() => handleOpenEdit(patient)}
+                                                    title="Edit Patient Details"
+                                                >
+                                                    ✏️
+                                                </button>
+
+                                                <Link to={`/consultation/${patient.id}`} className="primary-button" style={{ padding: "4px 8px", fontSize: 11 }} title="OPD Consultation">
                                                     🩺
                                                 </Link>
-                                                <Link to={`/services/${patient.id}`} className="secondary-button" style={{ padding: "4px 8px", fontSize: 11 }}>
+                                                <Link to={`/services/${patient.id}`} className="secondary-button" style={{ padding: "4px 8px", fontSize: 11 }} title="Diagnostics">
                                                     🔬
                                                 </Link>
-                                                <Link to={`/billing/${patient.id}`} className="secondary-button" style={{ padding: "4px 8px", fontSize: 11 }}>
+                                                <Link to={`/billing/${patient.id}`} className="secondary-button" style={{ padding: "4px 8px", fontSize: 11 }} title="Billing">
                                                     💳
                                                 </Link>
-                                                <Link to={`/discharge/${patient.id}`} className="secondary-button" style={{ padding: "4px 8px", fontSize: 11 }}>
+                                                <Link to={`/discharge/${patient.id}`} className="secondary-button" style={{ padding: "4px 8px", fontSize: 11 }} title="Discharge">
                                                     📋
                                                 </Link>
                                             </div>
@@ -237,6 +291,156 @@ export default function PatientList() {
                     </div>
                 )}
             </div>
+
+            {/* Modal: Edit Patient Details */}
+            {editModalOpen && editFormData && (
+                <div style={{
+                    position: "fixed",
+                    inset: 0,
+                    background: "rgba(15, 23, 42, 0.4)",
+                    backdropFilter: "blur(4px)",
+                    display: "grid",
+                    placeItems: "center",
+                    zIndex: 9999
+                }}>
+                    <div className="content-card" style={{ width: "90%", maxWidth: 540, padding: 24, boxShadow: "0 20px 25px -5px rgba(0,0,0,0.2)" }}>
+                        <div className="card-heading" style={{ borderBottom: "1px solid var(--border)", paddingBottom: 12, marginBottom: 16, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <h3 style={{ margin: 0, fontSize: 18 }}>✏️ Edit Patient Record</h3>
+                            <button
+                                type="button"
+                                style={{ background: "none", border: "none", fontSize: 18, cursor: "pointer", color: "var(--muted)" }}
+                                onClick={() => { setEditModalOpen(false); setEditFormData(null); }}
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSaveEdit}>
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
+                                <div className="form-group">
+                                    <label>First Name</label>
+                                    <input
+                                        type="text"
+                                        value={editFormData.name}
+                                        onChange={(e) => setEditFormData({ ...editFormData, name: e.target.value })}
+                                        required
+                                    />
+                                </div>
+                                <div className="form-group">
+                                    <label>Last Name</label>
+                                    <input
+                                        type="text"
+                                        value={editFormData.last_name}
+                                        onChange={(e) => setEditFormData({ ...editFormData, last_name: e.target.value })}
+                                    />
+                                </div>
+                            </div>
+
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, marginBottom: 12 }}>
+                                <div className="form-group">
+                                    <label>Age</label>
+                                    <input
+                                        type="number"
+                                        value={editFormData.age}
+                                        onChange={(e) => setEditFormData({ ...editFormData, age: e.target.value })}
+                                        required
+                                    />
+                                </div>
+                                <div className="form-group">
+                                    <label>Gender</label>
+                                    <select
+                                        value={editFormData.gender}
+                                        onChange={(e) => setEditFormData({ ...editFormData, gender: e.target.value })}
+                                    >
+                                        <option value="Male">Male</option>
+                                        <option value="Female">Female</option>
+                                        <option value="Other">Other</option>
+                                    </select>
+                                </div>
+                                <div className="form-group">
+                                    <label>Blood Group</label>
+                                    <select
+                                        value={editFormData.blood_group}
+                                        onChange={(e) => setEditFormData({ ...editFormData, blood_group: e.target.value })}
+                                    >
+                                        <option value="A+">A+</option>
+                                        <option value="A-">A-</option>
+                                        <option value="B+">B+</option>
+                                        <option value="B-">B-</option>
+                                        <option value="O+">O+</option>
+                                        <option value="O-">O-</option>
+                                        <option value="AB+">AB+</option>
+                                        <option value="AB-">AB-</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
+                                <div className="form-group">
+                                    <label>Mobile Number</label>
+                                    <input
+                                        type="text"
+                                        value={editFormData.mobile}
+                                        onChange={(e) => setEditFormData({ ...editFormData, mobile: e.target.value })}
+                                        required
+                                    />
+                                </div>
+                                <div className="form-group">
+                                    <label>Patient Type</label>
+                                    <select
+                                        value={editFormData.patient_type}
+                                        onChange={(e) => setEditFormData({ ...editFormData, patient_type: e.target.value })}
+                                    >
+                                        <option value="Regular">Regular / OP</option>
+                                        <option value="Emergency">Emergency</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div className="form-group" style={{ marginBottom: 12 }}>
+                                <label>Address</label>
+                                <input
+                                    type="text"
+                                    value={editFormData.address}
+                                    onChange={(e) => setEditFormData({ ...editFormData, address: e.target.value })}
+                                />
+                            </div>
+
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 20 }}>
+                                <div className="form-group">
+                                    <label>Department</label>
+                                    <input
+                                        type="text"
+                                        value={editFormData.department}
+                                        onChange={(e) => setEditFormData({ ...editFormData, department: e.target.value })}
+                                    />
+                                </div>
+                                <div className="form-group">
+                                    <label>Assigned Doctor</label>
+                                    <input
+                                        type="text"
+                                        value={editFormData.assigned_doctor}
+                                        onChange={(e) => setEditFormData({ ...editFormData, assigned_doctor: e.target.value })}
+                                    />
+                                </div>
+                            </div>
+
+                            <div style={{ display: "flex", gap: 12, justifyContent: "flex-end" }}>
+                                <button
+                                    type="button"
+                                    className="secondary-button"
+                                    onClick={() => { setEditModalOpen(false); setEditFormData(null); }}
+                                >
+                                    Cancel
+                                </button>
+                                <button type="submit" className="primary-button" disabled={savingEdit}>
+                                    {savingEdit ? "Saving..." : "Save Changes"}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
 
             {/* Slide-over Patient Full History Drawer (Grouped by Permanent UHID) */}
             {selectedPatient && historyData && (
@@ -278,14 +482,26 @@ export default function PatientList() {
                             <span style={{ fontSize: 13, color: "#1e293b", fontWeight: 600 }}>{selectedPatient.address || "No address on record."}</span>
                         </div>
 
-                        <div style={{ marginBottom: 20 }}>
+                        <div style={{ display: "flex", gap: 12, marginBottom: 20 }}>
                             <button
                                 type="button"
                                 className="primary-button"
-                                style={{ width: "100%", background: "#10b981", borderColor: "#10b981" }}
+                                style={{ flex: 1, background: "#10b981", borderColor: "#10b981" }}
                                 onClick={() => handleCreateNewVisit(selectedPatient)}
                             >
                                 + Create New OP / Return Visit (Same UHID: {historyData.uhid})
+                            </button>
+                            <button
+                                type="button"
+                                className="secondary-button"
+                                style={{ background: "#fef3c7", color: "#92400e", borderColor: "#fde68a" }}
+                                onClick={() => {
+                                    const p = selectedPatient;
+                                    setSelectedPatient(null);
+                                    handleOpenEdit(p);
+                                }}
+                            >
+                                ✏️ Edit
                             </button>
                         </div>
 

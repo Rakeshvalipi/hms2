@@ -31,8 +31,19 @@ export default function Dashboard() {
         loadLiveDashboardData();
     }, []);
 
-    const emergencyPatients = patients.filter((patient) => patient.patientType === "Emergency" || patient.status === "Emergency");
-    const regularPatients = patients.filter((patient) => patient.patientType === "Regular" || patient.patientType === "OP" || !patient.patientType);
+    const emergencyPatients = patients.filter(
+        (patient) =>
+            patient.patientType === "Emergency" ||
+            patient.patient_type === "Emergency" ||
+            patient.status === "Emergency" ||
+            (patient.department && String(patient.department).toLowerCase().includes("emergency"))
+    );
+    const regularPatients = patients.filter(
+        (patient) =>
+            patient.patientType !== "Emergency" &&
+            patient.status !== "Emergency" &&
+            (!patient.department || !String(patient.department).toLowerCase().includes("emergency"))
+    );
     const activeDoctors = doctors.filter((d) => d.status === "Active" || d.status === "ACTIVE" || d.status === "On Duty");
     const totalRevenue = bills.reduce((acc, b) => acc + (Number(b.totalAmount || b.grandTotal || b.amount) || 0), 0);
     const completedPatients = patients.filter((patient) => patient.status === "Discharged" || patient.status === "Completed");
@@ -52,6 +63,9 @@ export default function Dashboard() {
                     <button type="button" className="secondary-button" onClick={loadLiveDashboardData}>
                         🔄 Refresh Live Data
                     </button>
+                    <Link to="/radiology" className="primary-button" style={{ background: "#7c3aed", borderColor: "#6d28d9" }}>
+                        ☢️ Radiology Booking & Fee Collection
+                    </Link>
                     <Link to="/patient-registration" className="primary-button">
                         + Register Patient (OP / Emergency)
                     </Link>
@@ -218,6 +232,14 @@ export default function Dashboard() {
                             <div>
                                 <strong>Register Patient</strong>
                                 <small>Unified OP & Emergency Form</small>
+                            </div>
+                        </Link>
+
+                        <Link to="/radiology" className="quick-action" style={{ borderLeft: "4px solid #7c3aed" }}>
+                            <span>☢️</span>
+                            <div>
+                                <strong>Radiology Booking & Fee</strong>
+                                <small>Collect scan fee & book radiology</small>
                             </div>
                         </Link>
 

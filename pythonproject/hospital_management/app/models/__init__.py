@@ -16,4 +16,4 @@ from app.models.setting import Setting
 from app.models.staff import Staff
 from app.models.user import User
 from app.models.ward import Ward
-
+from app.models.radiology import RadiologyReport

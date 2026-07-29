@@ -59,15 +59,22 @@ function normalizePatient(patient, overrideToken) {
     const firstName = patient.name || "";
     const lastName = patient.last_name || "";
     const opToken = overrideToken || patient.token_number || patient.tokenNumber || patient.visit_number || patient.visit_id || (patient.id ? `OP-${String(patient.id).padStart(3, "0")}` : "OP-001");
+
+    const isEmergency =
+        patient.patient_type === "Emergency" ||
+        patient.patientType === "Emergency" ||
+        patient.status === "Emergency" ||
+        (patient.department && String(patient.department).toLowerCase().includes("emergency"));
+
     return {
         ...patient,
         firstName,
         lastName,
         name: patient.name || `${firstName} ${lastName}`.trim(),
         patientNumber: patient.patient_number,
-        tokenNumber: opToken,
-        visitId: opToken,
-        visitNumber: opToken,
+        tokenNumber: isEmergency ? (opToken.startsWith("ER-") ? opToken : opToken.replace("OP-", "ER-")) : opToken,
+        visitId: isEmergency ? (opToken.startsWith("ER-") ? opToken : opToken.replace("OP-", "ER-")) : opToken,
+        visitNumber: isEmergency ? (opToken.startsWith("ER-") ? opToken : opToken.replace("OP-", "ER-")) : opToken,
         uhid: patient.uhid || patient.patient_number,
         bloodGroup: patient.blood_group,
         dateOfBirth: patient.date_of_birth,
@@ -79,9 +86,10 @@ function normalizePatient(patient, overrideToken) {
         emergencyContact: patient.emergency_contact_name,
         emergencyContactMobile: patient.emergency_contact_mobile,
         address: patient.address,
-        status: patient.status || "Active Visit",
+        status: isEmergency ? "Emergency" : (patient.status === "ACTIVE" ? "Active Visit" : (patient.status || "Active Visit")),
+        patientType: isEmergency ? "Emergency" : (patient.patient_type || patient.patientType || "Regular"),
         age: patient.age || computeAge(patient.date_of_birth) || 30,
-        department: patient.department || "General Medicine",
+        department: patient.department || (isEmergency ? "Emergency Department" : "General Medicine"),
         assignedDoctor: patient.assigned_doctor || patient.doctor || "Dr. Sarah Jenkins",
         createdAt: patient.created_at,
         updatedAt: patient.updated_at,
@@ -222,6 +230,7 @@ export const api = {
             return request(`/staff/${query}`);
         },
         create: async (data) => request("/staff/", { method: "POST", body: data }),
+        update: async (staffId, data) => request(`/staff/${staffId}`, { method: "PUT", body: data }),
         delete: async (staffId) => request(`/staff/${staffId}`, { method: "DELETE" }),
     },
     bills: {
@@ -265,6 +274,39 @@ export const api = {
         create: async (payload) => request("/admissions/", { method: "POST", body: payload }),
         update: async (id, payload) => request(`/admissions/${id}`, { method: "PUT", body: payload }),
         delete: async (id) => request(`/admissions/${id}`, { method: "DELETE" }),
+    },
+    radiology: {
+        list: async (patientId) => {
+            try {
+                const query = patientId ? `?patient_id=${patientId}` : "";
+                const data = await request(`/radiology/${query}`);
+                return Array.isArray(data) ? data : [];
+            } catch (err) {
+                const stored = JSON.parse(localStorage.getItem("hospital_radiology_reports") || "[]");
+                return patientId ? stored.filter(r => String(r.patient_id || r.patientId) === String(patientId)) : stored;
+            }
+        },
+        create: async (data) => {
+            try {
+                return await request("/radiology/", { method: "POST", body: data });
+            } catch (err) {
+                const stored = JSON.parse(localStorage.getItem("hospital_radiology_reports") || "[]");
+                const newReport = { ...data, id: Date.now(), created_at: new Date().toISOString() };
+                stored.unshift(newReport);
+                localStorage.setItem("hospital_radiology_reports", JSON.stringify(stored));
+                return newReport;
+            }
+        },
+        update: async (id, data) => {
+            try {
+                return await request(`/radiology/${id}`, { method: "PUT", body: data });
+            } catch (err) {
+                const stored = JSON.parse(localStorage.getItem("hospital_radiology_reports") || "[]");
+                const updated = stored.map(r => String(r.id) === String(id) ? { ...r, ...data } : r);
+                localStorage.setItem("hospital_radiology_reports", JSON.stringify(updated));
+                return data;
+            }
+        }
     },
     auth: {
         login: async (payload) => request("/auth/login", { method: "POST", body: payload }),

@@ -32,7 +32,7 @@ def _serialize_for_json(obj):
     except Exception:
         return str(obj)
 from sqlalchemy import text
-from app.routers import auth, roles, users, hospitals, departments, doctors, patients, appointments, wards, rooms, medicines, prescriptions, bills, payments, settings, db_test, admissions, static_data, consultations, discharges, staff
+from app.routers import auth, roles, users, hospitals, departments, doctors, patients, appointments, wards, rooms, medicines, prescriptions, bills, payments, settings, db_test, admissions, static_data, consultations, discharges, staff, radiology
 from app.database.base import Base
 from app.core.database import engine
 
@@ -67,6 +67,7 @@ app.include_router(patients.router, prefix="/api")
 app.include_router(appointments.router, prefix="/api")
 app.include_router(consultations.router, prefix="/api")
 app.include_router(admissions.router, prefix="/api")
+app.include_router(radiology.router, prefix="/api")
 app.include_router(bills.router, prefix="/api")
 app.include_router(discharges.router, prefix="/api")
 app.include_router(staff.router, prefix="/api")

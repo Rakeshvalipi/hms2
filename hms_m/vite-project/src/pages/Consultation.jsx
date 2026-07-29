@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useContext } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../utils/api";
 import { useToast } from "../context/ToastContext";
+import { AuthContext } from "../context/AuthContext";
+import { canEditAmount } from "../utils/rbac";
 
 const initialConsultation = {
     temperature: "98.6 °F",
@@ -17,11 +19,15 @@ export default function Consultation() {
     const { patientId: paramId } = useParams();
     const navigate = useNavigate();
     const showToast = useToast();
+    const { user } = useContext(AuthContext);
+
+    const userCanEditFee = canEditAmount(user?.role);
 
     const [selectedPatientId, setSelectedPatientId] = useState(paramId || "");
     const [patient, setPatient] = useState(null);
     const [patientsList, setPatientsList] = useState([]);
     const [formData, setFormData] = useState(initialConsultation);
+    const [consultationFee, setConsultationFee] = useState(500);
     const [loading, setLoading] = useState(false);
 
     useEffect(() => {
@@ -222,6 +228,51 @@ export default function Consultation() {
                                 <div className="form-group">
                                     <label htmlFor="doctorNotes">Prescription / Treatment Instructions</label>
                                     <textarea id="doctorNotes" name="doctorNotes" rows="3" value={formData.doctorNotes} onChange={handleChange} placeholder="Medicines, dosage, follow-up advice..." />
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Consultation Fee Section - Restricted Fee Edit */}
+                        <div className="form-section" style={{ background: userCanEditFee ? "#f0f9ff" : "#fafbfc", border: `1px solid ${userCanEditFee ? "#bae6fd" : "#e2e8f0"}`, borderRadius: 12, padding: 16 }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                <div>
+                                    <strong style={{ fontSize: 15, color: "#1e293b" }}>OP Consultation Fee Rate</strong>
+                                    <small style={{ display: "block", color: "var(--muted)", fontSize: 12 }}>
+                                        {userCanEditFee
+                                            ? "👑 Administrator Privilege: You can edit the consultation fee rate for this visit."
+                                            : "🔒 Read-Only: Only Administrator role can modify consultation fees."}
+                                    </small>
+                                </div>
+
+                                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                                    {userCanEditFee ? (
+                                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                            <span style={{ fontWeight: 700, fontSize: 16 }}>₹</span>
+                                            <input
+                                                type="number"
+                                                value={consultationFee}
+                                                onChange={(e) => setConsultationFee(Number(e.target.value))}
+                                                style={{ width: 120, padding: "6px 10px", fontSize: 16, fontWeight: 700 }}
+                                            />
+                                            <button
+                                                type="button"
+                                                className="secondary-button"
+                                                style={{ padding: "6px 12px", background: "#fef3c7", color: "#92400e", borderColor: "#fde68a" }}
+                                                onClick={async () => {
+                                                    try {
+                                                        await api.patients.update(patient.id, { consultationFee });
+                                                        showToast(`Consultation fee updated to ₹${consultationFee} by Administrator!`, "success");
+                                                    } catch (err) {
+                                                        showToast("Failed to update fee.", "error");
+                                                    }
+                                                }}
+                                            >
+                                                ✏️ Save Fee
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <strong style={{ fontSize: 18, color: "#0f172a" }}>₹{consultationFee}</strong>
+                                    )}
                                 </div>
                             </div>
                         </div>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useContext } from "react";
 import { useNavigate } from "react-router-dom";
 import {
     getPatients,
@@ -8,7 +8,8 @@ import {
     getDoctors
 } from "../utils/Storage";
 import { useToast } from "../context/ToastContext";
-
+import { AuthContext } from "../context/AuthContext";
+import { canEditAmount } from "../utils/rbac";
 import { api } from "../utils/api";
 
 const WARDS = [
@@ -47,6 +48,8 @@ const WARDS = [
 export default function Facilities() {
     const navigate = useNavigate();
     const showToast = useToast();
+    const { user } = useContext(AuthContext);
+    const userCanEditAmount = canEditAmount(user?.role);
 
     const [selectedWardId, setSelectedWardId] = useState("icu");
     const [admissionsList, setAdmissionsList] = useState([]);
@@ -59,7 +62,8 @@ export default function Facilities() {
         ward: null,
         bed: null,
         selectedPatientId: "",
-        admissionType: "Emergency"
+        admissionType: "Emergency",
+        roomCharge: 1500
     });
 
     // Modal state for bed detail / release
@@ -115,13 +119,17 @@ export default function Facilities() {
         return () => window.removeEventListener("storage", loadData);
     }, []);
 
-    // Active admissions (status === "Admitted")
-    const activeAdmissions = admissionsList.filter(adm => adm.status === "Admitted");
+    // Active admissions (status === "Admitted" or status === "ADMITTED")
+    const activeAdmissions = admissionsList.filter(
+        adm => (adm.status === "Admitted" || adm.status === "ADMITTED")
+    );
 
-    // Group admissions by room::bed key
+    // Group admissions by bed key
     const occupancyMap = {};
     activeAdmissions.forEach(adm => {
-        occupancyMap[`${adm.room}::${adm.bed}`] = adm;
+        const bedKey = adm.bed || adm.bed_number;
+        if (bedKey) occupancyMap[bedKey] = adm;
+        occupancyMap[`${adm.room}::${bedKey}`] = adm;
     });
 
     // Patients currently unassigned a bed (non-discharged patients)
@@ -132,12 +140,22 @@ export default function Facilities() {
 
     const selectedWard = WARDS.find(w => w.id === selectedWardId);
 
-    const getWardStats = (wardName) => {
-        const occupied = activeAdmissions.filter(adm => adm.room === wardName).length;
+    const getWardStats = (ward) => {
+        const wardBeds = new Set(ward.beds);
+        const occupied = activeAdmissions.filter(adm => wardBeds.has(adm.bed || adm.bed_number) || adm.room === ward.name).length;
         return occupied;
     };
 
     const handleOpenAllocate = (ward, bed) => {
+        const existingOccupant = activeAdmissions.find(
+            adm => (adm.bed === bed || adm.bed_number === bed || adm.room === bed)
+        );
+        if (existingOccupant) {
+            showToast(`Bed ${bed} is currently occupied by ${existingOccupant.patientName || 'another patient'}. Patient must be discharged first.`, "warning");
+            setDetailModal({ isOpen: true, admission: existingOccupant });
+            return;
+        }
+
         if (unallocatedPatients.length === 0) {
             showToast("No active registered patients available for bed allocation. Please register a patient first.", "info");
             return;
@@ -156,6 +174,16 @@ export default function Facilities() {
         const { ward, bed, selectedPatientId, admissionType } = allocationModal;
         if (!selectedPatientId) return;
 
+        // Double check if bed is already occupied by an active admission
+        const existingOccupant = activeAdmissions.find(
+            adm => (adm.bed === bed || adm.bed_number === bed || adm.room === bed)
+        );
+        if (existingOccupant) {
+            showToast(`Bed ${bed} is already occupied by ${existingOccupant.patientName}! Discharge patient before re-allocation.`, "error");
+            setAllocationModal({ isOpen: false, ward: null, bed: null, selectedPatientId: "" });
+            return;
+        }
+
         const patient = patientsList.find(p => String(p.id) === String(selectedPatientId));
         if (!patient) return;
 
@@ -172,6 +200,12 @@ export default function Facilities() {
                 });
             } catch (dbErr) {
                 console.warn("PostgreSQL admission create fallback:", dbErr);
+                const errDetail = dbErr?.detail || dbErr?.message || "";
+                if (errDetail.includes("occupied")) {
+                    showToast(errDetail, "error");
+                    setAllocationModal({ isOpen: false, ward: null, bed: null, selectedPatientId: "" });
+                    return;
+                }
             }
 
             saveAdmission({
@@ -396,8 +430,9 @@ export default function Facilities() {
                             gap: 16
                         }}>
                             {selectedWard.beds.map((bedName) => {
-                                const key = `${selectedWard.name}::${bedName}`;
-                                const occupant = occupancyMap[key];
+                                const occupant = occupancyMap[bedName] || activeAdmissions.find(
+                                    a => a.bed === bedName || a.bed_number === bedName || a.room === bedName
+                                );
                                 const isOccupied = !!occupant;
 
                                 return (
@@ -567,21 +602,39 @@ export default function Facilities() {
                                         </option>
                                     ))}
                                 </select>
-                            </div>
+                                <div className="form-group" style={{ marginBottom: 16 }}>
+                                    <label htmlFor="admissionTypeSelect">Admission Type</label>
+                                    <select
+                                        id="admissionTypeSelect"
+                                        value={allocationModal.admissionType || "Emergency"}
+                                        onChange={(e) => setAllocationModal(prev => ({ ...prev, admissionType: e.target.value }))}
+                                        required
+                                    >
+                                        <option value="Emergency">Emergency</option>
+                                        <option value="Routine">Routine</option>
+                                        <option value="Scheduled">Scheduled</option>
+                                        <option value="Urgent">Urgent</option>
+                                    </select>
+                                </div>
 
-                            <div className="form-group" style={{ marginBottom: 20 }}>
-                                <label htmlFor="admissionTypeSelect">Admission Type</label>
-                                <select
-                                    id="admissionTypeSelect"
-                                    value={allocationModal.admissionType || "Emergency"}
-                                    onChange={(e) => setAllocationModal(prev => ({ ...prev, admissionType: e.target.value }))}
-                                    required
-                                >
-                                    <option value="Emergency">Emergency</option>
-                                    <option value="Routine">Routine</option>
-                                    <option value="Scheduled">Scheduled</option>
-                                    <option value="Urgent">Urgent</option>
-                                </select>
+                                <div className="form-group" style={{ marginBottom: 20 }}>
+                                    <label style={{ display: "flex", justifyContent: "space-between" }}>
+                                        <span>Daily Bed Charge (₹/day)</span>
+                                        {!userCanEditAmount && <span style={{ color: "#94a3b8", fontSize: 11 }}>🔒 Admin Only</span>}
+                                    </label>
+                                    {userCanEditAmount ? (
+                                        <input
+                                            type="number"
+                                            value={allocationModal.roomCharge || 1500}
+                                            onChange={(e) => setAllocationModal(prev => ({ ...prev, roomCharge: Number(e.target.value) }))}
+                                            style={{ fontWeight: 700 }}
+                                        />
+                                    ) : (
+                                        <div style={{ padding: "8px 12px", background: "#f1f5f9", borderRadius: 6, fontWeight: 700, color: "#475569" }}>
+                                            ₹{allocationModal.roomCharge || 1500} / day (Fixed)
+                                        </div>
+                                    )}
+                                </div>
                             </div>
 
                             <div style={{ display: "flex", gap: 12, justifyContent: "flex-end" }}>

@@ -7,7 +7,7 @@ import { AuthContext } from "../context/AuthContext";
 export default function Login() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
-    const [role, setRole] = useState("Reception");
+    const [role, setRole] = useState("Administrator");
 
     const navigate = useNavigate();
 
@@ -17,7 +17,7 @@ export default function Login() {
         e.preventDefault();
 
         // Use AuthContext.login to set user and support redirects
-        authLogin({ email, role });
+        authLogin({ email: email || "admin@hospital.com", role });
 
         const landing = roleLanding[role] || "/";
         navigate(landing);
@@ -31,7 +31,7 @@ export default function Login() {
 
                     <div>
                         <h2>CityCare HMS</h2>
-                        <p className="small">Sign in to access the hospital dashboard</p>
+                        <p className="small">Sign in to access the hospital management system</p>
                     </div>
                 </div>
 
@@ -42,7 +42,7 @@ export default function Login() {
                             type="email"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
-                            placeholder="name@hospital.com"
+                            placeholder="admin@hospital.com"
                             required
                         />
                     </div>
@@ -61,14 +61,14 @@ export default function Login() {
                     <div className="form-row">
                         <label>Role</label>
                         <select value={role} onChange={(e) => setRole(e.target.value)}>
-                            <option>Administrator</option>
-                            <option>Reception</option>
-                            {/* <option>Doctor</option> */}
-                            {/* <option>Nurse</option>
-                            <option>Laboratory</option>
-                            <option>Pharmacy</option>
-                            <option>Radiology</option> */}
-                            <option>Billing</option>
+                            <option value="Administrator">👑 Administrator (Full Access & Edit Privileges)</option>
+                            <option value="Reception">Reception</option>
+                            <option value="Doctor">Doctor</option>
+                            <option value="Nurse">Nurse</option>
+                            <option value="Laboratory">Laboratory</option>
+                            <option value="Pharmacy">Pharmacy</option>
+                            <option value="Radiology">Radiology</option>
+                            <option value="Billing">Billing</option>
                         </select>
                     </div>
 

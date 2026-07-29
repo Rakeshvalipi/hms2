@@ -17,6 +17,7 @@ import Reports from "../pages/Reports";
 import Settings from "../pages/Settings";
 import RoleProtectedRoute from "../components/RoleProtectedRoute";
 import Facilities from "../pages/Facilities";
+import Radiology from "../pages/Radiology";
 
 export default function AppRoutes() {
     return (
@@ -32,6 +33,8 @@ export default function AppRoutes() {
                 <Route path="/consultation" element={<Consultation />} />
                 <Route path="/services/:patientId" element={<Services />} />
                 <Route path="/services" element={<Services />} />
+                <Route path="/radiology/:patientId" element={<RoleProtectedRoute allowedRoles={["Administrator", "Radiology", "Radiologist", "Doctor", "Nurse", "Reception", "Receptionist"]}><Radiology /></RoleProtectedRoute>} />
+                <Route path="/radiology" element={<RoleProtectedRoute allowedRoles={["Administrator", "Radiology", "Radiologist", "Doctor", "Nurse", "Reception", "Receptionist"]}><Radiology /></RoleProtectedRoute>} />
                 <Route path="/billing/:patientId" element={<Billing />} />
                 <Route path="/billing" element={<Billing />} />
                 <Route path="/discharge/:patientId" element={<Discharge />} />

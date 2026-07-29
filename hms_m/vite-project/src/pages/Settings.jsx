@@ -71,7 +71,7 @@ export default function Settings() {
                         Test how the hospital UI behaves under different role permissions:
                     </p>
 
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 12 }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 12, marginBottom: 16 }}>
                         {["Administrator", "Doctor", "Receptionist", "Accountant"].map((role) => (
                             <button
                                 key={role}
@@ -83,6 +83,14 @@ export default function Settings() {
                                 👤 {role} {activeRole === role && " (Active)"}
                             </button>
                         ))}
+                    </div>
+
+                    <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", padding: 12, borderRadius: 8, fontSize: 12, color: "#0369a1" }}>
+                        <strong>👑 Administrator Privilege Policy:</strong>
+                        <ul style={{ margin: "4px 0 0 16px", padding: 0 }}>
+                            <li>Full view access to all 11 system modules and reports.</li>
+                            <li>Full editing & management capabilities across all records.</li>
+                        </ul>
                     </div>
                 </div>
 

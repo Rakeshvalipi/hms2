@@ -160,9 +160,9 @@ export default function PatientRegistration() {
             photo: formData.photo || undefined,
             emergency_contact_name: formData.emergencyContact || undefined,
             emergency_contact_mobile: formData.alternateMobile || undefined,
-            department: formData.department || undefined,
+            department: formData.patientType === "Emergency" ? (formData.department || "Emergency Department") : (formData.department || "General Medicine"),
             assigned_doctor: formData.doctor || undefined,
-            status: "ACTIVE",
+            status: formData.patientType === "Emergency" ? "Emergency" : "ACTIVE",
             created_by: 1,
             updated_by: 1,
         };

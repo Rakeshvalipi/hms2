@@ -1,9 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useContext } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../utils/api";
 import { useToast } from "../context/ToastContext";
+import { AuthContext } from "../context/AuthContext";
+import { canEditAmount } from "../utils/rbac";
 
-const availableServices = [
+const initialAvailableServices = [
     {
         id: "pharmacy",
         name: "Prescription Medicines",
@@ -38,12 +40,19 @@ export default function Services() {
     const { patientId: paramId } = useParams();
     const navigate = useNavigate();
     const showToast = useToast();
+    const { user } = useContext(AuthContext);
+
+    const userCanEditAmount = canEditAmount(user?.role);
 
     const [patientsList, setPatientsList] = useState([]);
     const [selectedPatientId, setSelectedPatientId] = useState(paramId || "");
     const [patient, setPatient] = useState(null);
+    const [servicesList, setServicesList] = useState(initialAvailableServices);
     const [selectedServices, setSelectedServices] = useState([]);
     const [loading, setLoading] = useState(true);
+
+    const [editingServiceId, setEditingServiceId] = useState(null);
+    const [editAmountVal, setEditAmountVal] = useState("");
 
     useEffect(() => {
         api.patients.list()
@@ -76,7 +85,24 @@ export default function Services() {
         });
     };
 
-    const continueToBilling = () => {
+    const handleSaveServiceAmount = (e, serviceId) => {
+        e.stopPropagation();
+        const val = Number(editAmountVal);
+        if (isNaN(val) || val < 0) {
+            showToast("Enter a valid price.", "error");
+            return;
+        }
+        setServicesList((prev) =>
+            prev.map((s) => (s.id === serviceId ? { ...s, amount: val } : s))
+        );
+        setSelectedServices((prev) =>
+            prev.map((s) => (s.id === serviceId ? { ...s, amount: val } : s))
+        );
+        setEditingServiceId(null);
+        showToast("Service charge updated by Administrator!", "success");
+    };
+
+    const continueToBilling = async () => {
         if (!patient) return;
         if (selectedServices.length === 0) {
             showToast("Select at least one service before continuing.", "error");
@@ -85,13 +111,17 @@ export default function Services() {
 
         const hasAdmission = selectedServices.some((service) => service.id === "admission");
 
-        updatePatient(patient.id, {
-            selectedServices,
-            status: hasAdmission ? "Admitted" : "Services Selected",
-        });
-
-        showToast("Recommended services updated!", "success");
-        navigate(`/billing/${patient.id}`);
+        try {
+            await api.patients.update(patient.id, {
+                selectedServices,
+                status: hasAdmission ? "Admitted" : "Services Selected",
+            });
+            showToast("Recommended services updated!", "success");
+            navigate(`/billing/${patient.id}`);
+        } catch (err) {
+            console.error("Failed to update patient services", err);
+            showToast("Unable to save selected services.", "error");
+        }
     };
 
     if (patientsList.length === 0) {
@@ -131,14 +161,33 @@ export default function Services() {
                 </div>
             </div>
 
+            {/* Privilege Indicator */}
+            <div style={{
+                background: userCanEditAmount ? "#f0f9ff" : "#f8fafc",
+                border: `1px solid ${userCanEditAmount ? "#bae6fd" : "#e2e8f0"}`,
+                borderRadius: 8,
+                padding: "10px 16px",
+                marginBottom: 20,
+                fontSize: 13
+            }}>
+                {userCanEditAmount ? (
+                    <span style={{ color: "#0369a1", fontWeight: 700 }}>
+                        👑 Administrator Privilege: Click '✏️ Edit Charge' to modify standard test prices.
+                    </span>
+                ) : (
+                    <span style={{ color: "#64748b", fontWeight: 600 }}>
+                        🔒 Standard Service Rates: Test charges are fixed. Only Administrators can adjust prices.
+                    </span>
+                )}
+            </div>
+
             {patient && (
                 <>
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 16, marginBottom: 24 }}>
-                        {availableServices.map((service) => {
+                        {servicesList.map((service) => {
                             const isSelected = selectedServices.some((item) => item.id === service.id);
                             return (
-                                <button
-                                    type="button"
+                                <div
                                     key={service.id}
                                     className={`content-card ${isSelected ? "service-selected" : ""}`}
                                     onClick={() => toggleService(service)}
@@ -146,21 +195,72 @@ export default function Services() {
                                         textAlign: "left",
                                         border: isSelected ? "2px solid var(--primary)" : "1px solid var(--border)",
                                         background: isSelected ? "var(--primary-light)" : "var(--surface)",
+                                        cursor: "pointer",
                                         transition: "0.2s ease"
                                     }}
                                 >
                                     <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-                                        <span style={{ fontSize: 11, fontWeight: 800, color: "var(--primary)", uppercase: true }}>
+                                        <span style={{ fontSize: 11, fontWeight: 800, color: "var(--primary)", textTransform: "uppercase" }}>
                                             {service.department}
                                         </span>
                                         <span style={{ fontWeight: 800, color: isSelected ? "var(--primary)" : "var(--muted)" }}>
                                             {isSelected ? "✓ Selected" : "+ Add"}
                                         </span>
                                     </div>
+
                                     <h3 style={{ margin: "4px 0" }}>{service.name}</h3>
                                     <p style={{ color: "var(--muted)", fontSize: 13, margin: "4px 0 12px" }}>{service.description}</p>
-                                    <strong style={{ fontSize: 18, color: "var(--text)" }}>₹{service.amount.toLocaleString()}</strong>
-                                </button>
+
+                                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 8 }}>
+                                        {editingServiceId === service.id ? (
+                                            <div style={{ display: "flex", gap: 6, alignItems: "center" }} onClick={(e) => e.stopPropagation()}>
+                                                <span>₹</span>
+                                                <input
+                                                    type="number"
+                                                    value={editAmountVal}
+                                                    onChange={(e) => setEditAmountVal(e.target.value)}
+                                                    style={{ width: 90, padding: "4px 6px", fontSize: 14, fontWeight: 700 }}
+                                                    autoFocus
+                                                />
+                                                <button
+                                                    type="button"
+                                                    className="primary-button"
+                                                    style={{ padding: "4px 8px", fontSize: 11 }}
+                                                    onClick={(e) => handleSaveServiceAmount(e, service.id)}
+                                                >
+                                                    Save
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="secondary-button"
+                                                    style={{ padding: "4px 8px", fontSize: 11 }}
+                                                    onClick={(e) => { e.stopPropagation(); setEditingServiceId(null); }}
+                                                >
+                                                    Cancel
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <>
+                                                <strong style={{ fontSize: 18, color: "var(--text)" }}>₹{service.amount.toLocaleString()}</strong>
+                                                {userCanEditAmount && (
+                                                    <button
+                                                        type="button"
+                                                        className="secondary-button"
+                                                        style={{ padding: "4px 8px", fontSize: 11, background: "#fef3c7", color: "#92400e", borderColor: "#fde68a" }}
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            setEditingServiceId(service.id);
+                                                            setEditAmountVal(String(service.amount));
+                                                        }}
+                                                        title="Administrator Edit Test Fee"
+                                                    >
+                                                        ✏️ Edit Charge
+                                                    </button>
+                                                )}
+                                            </>
+                                        )}
+                                    </div>
+                                </div>
                             );
                         })}
                     </div>
@@ -173,9 +273,22 @@ export default function Services() {
                             </strong>
                         </div>
 
-                        <button type="button" className="primary-button" onClick={continueToBilling}>
-                            Proceed to Billing & Invoice →
-                        </button>
+                        <div style={{ display: "flex", gap: 10 }}>
+                            {selectedServices.some(s => s.id === "radiology") && (
+                                <button
+                                    type="button"
+                                    className="secondary-button"
+                                    onClick={() => navigate(`/radiology/${patient.id}`)}
+                                    style={{ background: "#f0f9ff", color: "#0284c7", borderColor: "#bae6fd" }}
+                                >
+                                    ☢️ Open Radiology Viewer & Report →
+                                </button>
+                            )}
+
+                            <button type="button" className="primary-button" onClick={continueToBilling}>
+                                Proceed to Billing & Invoice →
+                            </button>
+                        </div>
                     </div>
                 </>
             )}
